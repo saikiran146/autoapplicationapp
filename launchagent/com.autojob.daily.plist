@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.autojob.daily</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <!-- Absolute path to the venv python so it works without activating -->
+        <string>REPLACE_WITH_PROJECT_PATH/venv/bin/python3</string>
+        <string>REPLACE_WITH_PROJECT_PATH/main.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>REPLACE_WITH_PROJECT_PATH</string>
+
+    <!-- Run at 08:00 AM every weekday -->
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict>
+            <key>Hour</key>   <integer>8</integer>
+            <key>Minute</key> <integer>0</integer>
+            <key>Weekday</key><integer>1</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>   <integer>8</integer>
+            <key>Minute</key> <integer>0</integer>
+            <key>Weekday</key><integer>2</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>   <integer>8</integer>
+            <key>Minute</key> <integer>0</integer>
+            <key>Weekday</key><integer>3</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>   <integer>8</integer>
+            <key>Minute</key> <integer>0</integer>
+            <key>Weekday</key><integer>4</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>   <integer>8</integer>
+            <key>Minute</key> <integer>0</integer>
+            <key>Weekday</key><integer>5</integer>
+        </dict>
+    </array>
+
+    <!-- Logs -->
+    <key>StandardOutPath</key>
+    <string>REPLACE_WITH_PROJECT_PATH/logs/launchd_out.log</string>
+    <key>StandardErrorPath</key>
+    <string>REPLACE_WITH_PROJECT_PATH/logs/launchd_err.log</string>
+
+    <!-- Restart if it crashes -->
+    <key>KeepAlive</key>
+    <false/>
+
+    <!-- Load environment variables from .env via the shell wrapper -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>

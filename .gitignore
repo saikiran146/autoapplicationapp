@@ -1,0 +1,17 @@
+.env
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+output/
+modified_resumes/
+jobs.db
+*.db
+autojob.log
+logs/
+resume/
+.DS_Store
+linkedin_cookies.json
+modal_*.png
+*.log

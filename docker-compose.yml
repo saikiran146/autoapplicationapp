@@ -1,0 +1,38 @@
+version: '3.9'
+
+# Fully local — no cloud services required.
+# Runs on your Mac using Docker Desktop.
+#
+# Commands:
+#   docker compose up app          # run the pipeline once
+#   docker compose up dashboard    # open the Streamlit dashboard
+#   docker compose up --build      # rebuild image and run
+
+services:
+  app:
+    build: .
+    env_file: .env
+    volumes:
+      - ./resume:/app/resume:ro           # your master resume (read-only)
+      - ./output:/app/output              # daily Excel reports
+      - ./modified_resumes:/app/modified_resumes
+      - ./logs:/app/logs
+      - ./jobs.db:/app/jobs.db            # SQLite database
+      - ./linkedin_cookies.json:/app/linkedin_cookies.json
+    shm_size: '256mb'                     # Chrome needs shared memory
+    # Mac Docker: connect to host display for non-headless Chrome
+    environment:
+      - DISPLAY=host.docker.internal:0
+    network_mode: host                    # simplest option on Mac for Chrome
+
+  dashboard:
+    build: .
+    command: python3 -m streamlit run dashboard.py --server.port 8501 --server.address 0.0.0.0
+    env_file: .env
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./output:/app/output
+      - ./jobs.db:/app/jobs.db
+      - ./resume:/app/resume:ro
+      - ./modified_resumes:/app/modified_resumes
