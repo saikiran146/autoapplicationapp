@@ -274,87 +274,88 @@ with st.sidebar:
     # ── Fetch + Apply buttons ──────────────────────────────────────────────────
     st.markdown("### 🚀 Actions")
 
-    resume_args = ["--resume", str(tmp_resume_path)] if use_uploaded and tmp_resume_path else []
+    # Detect Streamlit Cloud (no Chrome/Selenium available there)
+    _is_cloud = bool(os.getenv("STREAMLIT_SHARING_MODE") or os.getenv("STCLOUD"))
 
-    fetch_clicked = st.button("🔍 Fetch Fresh Jobs", use_container_width=True,
-                               help="Fetch today's jobs from LinkedIn & Indeed Ireland, score against resume")
-    if fetch_clicked:
-        import subprocess, sys
-        with st.spinner("Fetching and scoring jobs... (~1 min)"):
-            result = subprocess.run(
-                [sys.executable, "main.py", "--dry-run"] + resume_args,
-                capture_output=True, text=True, timeout=300
-            )
-        if result.returncode == 0:
-            st.success("Jobs fetched! Refreshing...")
-            st.cache_data.clear()
-            st.rerun()
-        else:
-            st.error(f"Fetch failed:\n{result.stderr[-500:]}")
-
-    apply_clicked = st.button("⚡ Apply to Eligible Jobs", use_container_width=True, type="primary",
-                               help="Auto-applies to LinkedIn Easy Apply jobs with ATS ≥ 80%. Everything else is marked Manual Required.")
-    if apply_clicked:
-        if not use_uploaded and not Path("resume/resume.docx").exists():
-            st.error("Upload your resume first.")
-        else:
-            import subprocess, sys
-            log_box = st.empty()
-            with st.spinner("Applying to eligible jobs..."):
-                result = subprocess.run(
-                    [sys.executable, "main.py"] + resume_args,
-                    capture_output=True, text=True, timeout=600
-                )
-            # Show last 40 lines of output
-            output = result.stdout or result.stderr or ""
-            lines = [l for l in output.splitlines() if "INFO" in l or "WARNING" in l or "ERROR" in l]
-            log_box.code("\n".join(lines[-40:]), language="text")
-            if result.returncode == 0:
-                st.success("Done! Dashboard refreshing...")
-            else:
-                st.warning("Pipeline finished with errors — check logs above.")
-            st.cache_data.clear()
-            st.rerun()
-
-    st.markdown("---")
-
-    # ── Date picker ────────────────────────────────────────────────────────────
-    all_data = load_db()
-    if all_data.empty:
-        st.warning("No jobs yet — click 'Fetch Fresh Jobs Now' above.")
-        st.stop()
-
-    available_dates = sorted(all_data["date"].dropna().unique(), reverse=True)
-    date_options = ["All dates"] + [str(d) for d in available_dates]
-    selected_date_str = st.selectbox("📅 Report Date", date_options)
-
-    if selected_date_str == "All dates":
-        df_day = all_data.copy()
-        selected_date = "All dates"
+    if _is_cloud:
+        st.info(
+            "**Fetch & Apply** require a local machine with Chrome installed. "
+            "Run `python main.py --dry-run` on your laptop to fetch jobs, "
+            "then the data will appear here automatically.",
+            icon="ℹ️",
+        )
     else:
-        selected_date = date.fromisoformat(selected_date_str)
-        df_day = all_data[all_data["date"] == selected_date].copy()
+        resume_args = ["--resume", str(tmp_resume_path)] if use_uploaded and tmp_resume_path else []
+
+        fetch_clicked = st.button("🔍 Fetch Fresh Jobs", use_container_width=True,
+                                   help="Fetch today's jobs from LinkedIn & Indeed Ireland, score against resume")
+        if fetch_clicked:
+            import subprocess
+            with st.spinner("Fetching and scoring jobs... (~1 min)"):
+                result = subprocess.run(
+                    [sys.executable, "main.py", "--dry-run"] + resume_args,
+                    capture_output=True, text=True, timeout=300
+                )
+            if result.returncode == 0:
+                st.success("Jobs fetched! Refreshing...")
+                st.cache_data.clear()
+                st.rerun()
+            else:
+                st.error(f"Fetch failed:\n{result.stderr[-500:]}")
+
+        apply_clicked = st.button("⚡ Apply to Eligible Jobs", use_container_width=True, type="primary",
+                                   help="Auto-applies to LinkedIn Easy Apply jobs with ATS ≥ 80%.")
+        if apply_clicked:
+            if not use_uploaded and not Path("resume/resume.docx").exists():
+                st.error("Upload your resume first.")
+            else:
+                import subprocess
+                log_box = st.empty()
+                with st.spinner("Applying to eligible jobs..."):
+                    result = subprocess.run(
+                        [sys.executable, "main.py"] + resume_args,
+                        capture_output=True, text=True, timeout=600
+                    )
+                output = result.stdout or result.stderr or ""
+                lines = [l for l in output.splitlines() if "INFO" in l or "WARNING" in l or "ERROR" in l]
+                log_box.code("\n".join(lines[-40:]), language="text")
+                if result.returncode == 0:
+                    st.success("Done! Dashboard refreshing...")
+                else:
+                    st.warning("Pipeline finished with errors — check logs above.")
+                st.cache_data.clear()
+                st.rerun()
 
     st.markdown("---")
-    st.markdown("### 🔍 Filters")
 
-    # ── Location filter ────────────────────────────────────────────────────────
-    locations = sorted(df_day["location"].dropna().unique().tolist())
-    location_search = st.text_input("📍 Location contains", placeholder="e.g. Remote, Berlin, USA")
+    # ── Date picker & filters (only when data exists) ──────────────────────────
+    all_data = load_db()
+    _has_data = not all_data.empty
 
-    # ── Role/Title filter ──────────────────────────────────────────────────────
-    role_search = st.text_input("🧑‍💻 Role / Title contains", placeholder="e.g. Python, DevOps, Cloud")
+    if _has_data:
+        available_dates = sorted(all_data["date"].dropna().unique(), reverse=True)
+        date_options = ["All dates"] + [str(d) for d in available_dates]
+        selected_date_str = st.selectbox("📅 Report Date", date_options)
+        if selected_date_str == "All dates":
+            df_day = all_data.copy()
+        else:
+            df_day = all_data[all_data["date"] == date.fromisoformat(selected_date_str)].copy()
 
-    # ── Source filter ──────────────────────────────────────────────────────────
-    sources = df_day["source"].unique().tolist()
-    source_filter = st.multiselect("🌐 Source", sources, default=sources)
-
-    # ── Status filter ──────────────────────────────────────────────────────────
-    statuses = df_day["status"].unique().tolist()
-    status_filter = st.multiselect("📌 Status", statuses, default=statuses)
-
-    # ── ATS filter ─────────────────────────────────────────────────────────────
-    min_ats = st.slider("Min ATS Score (%)", 0, 100, 0)
+        st.markdown("---")
+        st.markdown("### 🔍 Filters")
+        location_search = st.text_input("📍 Location contains", placeholder="e.g. Remote, Dublin")
+        role_search = st.text_input("🧑‍💻 Role / Title contains", placeholder="e.g. DevOps, Cloud")
+        sources = df_day["source"].unique().tolist()
+        source_filter = st.multiselect("🌐 Source", sources, default=sources)
+        statuses = df_day["status"].unique().tolist()
+        status_filter = st.multiselect("📌 Status", statuses, default=statuses)
+        min_ats = st.slider("Min ATS Score (%)", 0, 100, 0)
+    else:
+        df_day = pd.DataFrame()
+        selected_date_str = "—"
+        location_search = role_search = ""
+        source_filter = status_filter = []
+        min_ats = 0
 
     st.markdown("---")
     if st.button("🔄 Refresh", use_container_width=True):
@@ -363,7 +364,7 @@ with st.sidebar:
 
     # ── Rescore button ─────────────────────────────────────────────────────────
     rescore_triggered = False
-    if use_uploaded:
+    if use_uploaded and _has_data:
         if st.button("🤖 Re-score All Jobs with This Resume", use_container_width=True, type="primary"):
             rescore_triggered = True
 
@@ -442,23 +443,23 @@ with st.sidebar:
 
 
 # ── Re-score if resume uploaded and button clicked ─────────────────────────────
-if rescore_triggered and tmp_resume_path:
+if rescore_triggered and tmp_resume_path and not df_day.empty:
     with st.spinner("Claude is scoring all jobs against your resume..."):
         df_day = rescore_jobs(df_day, tmp_resume_path)
     st.success("Re-scoring complete! Scores below reflect your uploaded resume.")
 
 # ── Apply filters ──────────────────────────────────────────────────────────────
 df = df_day.copy()
-if location_search:
-    df = df[df["location"].str.contains(location_search, case=False, na=False)]
-if role_search:
-    df = df[df["title"].str.contains(role_search, case=False, na=False)]
-# Treat empty multiselect as "all" to avoid Streamlit rerun wipe bug
-if source_filter:
-    df = df[df["source"].isin(source_filter)]
-if status_filter:
-    df = df[df["status"].isin(status_filter)]
-df = df[df["ats_score"].fillna(0) >= min_ats]
+if not df.empty:
+    if location_search:
+        df = df[df["location"].str.contains(location_search, case=False, na=False)]
+    if role_search:
+        df = df[df["title"].str.contains(role_search, case=False, na=False)]
+    if source_filter:
+        df = df[df["source"].isin(source_filter)]
+    if status_filter:
+        df = df[df["status"].isin(status_filter)]
+    df = df[df["ats_score"].fillna(0) >= min_ats]
 
 
 # ── Header ─────────────────────────────────────────────────────────────────────
@@ -466,20 +467,23 @@ st.markdown(f"## 💼 Job Application Dashboard — {selected_date_str}")
 if use_uploaded:
     st.info(f"📄 Scores shown for uploaded resume: **{uploaded.name}**")
 
-active_filters = []
-if location_search: active_filters.append(f"📍 {location_search}")
-if role_search:     active_filters.append(f"🧑‍💻 {role_search}")
-filter_label = "  ·  ".join(active_filters) if active_filters else "All jobs"
-st.caption(f"Showing **{len(df)}** of {len(df_day)} jobs · {filter_label}")
+if df_day.empty:
+    st.info("No jobs fetched yet. Use **Fetch Fresh Jobs** in the sidebar to pull today's listings, or upload a resume and paste a job description below to scan it.")
+else:
+    active_filters = []
+    if location_search: active_filters.append(f"📍 {location_search}")
+    if role_search:     active_filters.append(f"🧑‍💻 {role_search}")
+    filter_label = "  ·  ".join(active_filters) if active_filters else "All jobs"
+    st.caption(f"Showing **{len(df)}** of {len(df_day)} jobs · {filter_label}")
 
 
 # ── Summary metrics ────────────────────────────────────────────────────────────
-total     = len(df_day)
-applied   = len(df_day[df_day["status"] == "applied"])
-manual    = len(df_day[df_day["status"] == "manual_required"])
-failed    = len(df_day[df_day["status"] == "failed"])
-avg_ats   = df_day["ats_score"].mean() or 0
-high_match= len(df_day[df_day["ats_score"] >= 80])
+total      = len(df_day)
+applied    = len(df_day[df_day["status"] == "applied"])   if not df_day.empty else 0
+manual     = len(df_day[df_day["status"] == "manual_required"]) if not df_day.empty else 0
+failed     = len(df_day[df_day["status"] == "failed"])    if not df_day.empty else 0
+avg_ats    = df_day["ats_score"].mean() if not df_day.empty else 0
+high_match = len(df_day[df_day["ats_score"] >= 80])       if not df_day.empty else 0
 
 c1,c2,c3,c4,c5,c6 = st.columns(6)
 cards = [

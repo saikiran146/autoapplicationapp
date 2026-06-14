@@ -14,8 +14,11 @@ from utils.resume_parser import extract_keywords, parse_resume
 
 logger = logging.getLogger(__name__)
 
-_client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
 _resume_text_cache: dict[str, str] = {}
+
+
+def _client() -> anthropic.Anthropic:
+    return anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
 
 
 def _get_resume_text(resume_path: Path) -> str:
@@ -109,7 +112,7 @@ JOB DESCRIPTION:
 Respond ONLY with valid JSON, no markdown.
 """
     try:
-        response = _client.messages.create(
+        response = _client().messages.create(
             model="claude-haiku-4-5-20251001",
             max_tokens=512,
             messages=[{"role": "user", "content": prompt}],
