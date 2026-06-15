@@ -24,6 +24,7 @@ from config import config
 from db.database import db
 from models.job import Job
 from reporter import excel_reporter, email_reporter
+from scrapers.glassdoor_scraper import GlassdoorScraper
 from scrapers.google_jobs_scraper import GoogleJobsScraper
 from scrapers.indeed_ie_scraper import IndeedIEScraper
 from scrapers.linkedin_scraper import LinkedInScraper
@@ -41,6 +42,7 @@ logger = logging.getLogger("main")
 SCRAPERS = [
     GoogleJobsScraper(),   # LinkedIn Ireland — via jobspy
     IndeedIEScraper(),     # Indeed Ireland — via jobspy
+    GlassdoorScraper(),    # Glassdoor Ireland — via jobspy
     LinkedInScraper(),     # LinkedIn Easy Apply — auto-applied via Selenium
 ]
 

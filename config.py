@@ -58,9 +58,13 @@ class Config:
     ]
 
     # Job search
-    JOB_TITLES: list[str] = [t.strip() for t in _get("JOB_TITLES", "Software Engineer").split(",")]
-    JOB_LOCATION: str  = _get("JOB_LOCATION", "United States")
-    JOB_COUNTRY: str   = _get("JOB_COUNTRY", "us")
+    JOB_TITLES: list[str] = [t.strip() for t in _get(
+        "JOB_TITLES",
+        "DevOps Engineer,Cloud Engineer,Site Reliability Engineer,"
+        "Platform Engineer,Infrastructure Engineer,Cloud DevOps Engineer",
+    ).split(",")]
+    JOB_LOCATION: str  = _get("JOB_LOCATION", "Ireland")
+    JOB_COUNTRY: str   = _get("JOB_COUNTRY", "ie")
     REMOTE_ONLY: bool  = _get("REMOTE_ONLY", "false").lower() == "true"
     HOURS_LOOKBACK: int = int(_get("HOURS_LOOKBACK", "48"))
 

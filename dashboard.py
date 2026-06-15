@@ -183,6 +183,70 @@ def _push_to_rezi(resume_id: str, keywords: list[str]) -> tuple[int, list[str]]:
     return len(added), added
 
 
+# ── Inline job fetcher (works on Streamlit Cloud — no Selenium) ────────────────
+def _fetch_jobs_inline(resume_path=None) -> tuple[int, int]:
+    """
+    Run jobspy-based scrapers (LinkedIn IE, Indeed IE, Glassdoor) inline.
+    Scores each job and saves to DB. Returns (total_found, new_saved).
+    """
+    sys.path.insert(0, str(Path(__file__).parent))
+    from scrapers.google_jobs_scraper import GoogleJobsScraper
+    from scrapers.indeed_ie_scraper import IndeedIEScraper
+    from scrapers.glassdoor_scraper import GlassdoorScraper
+    from config import config
+    from db.database import db
+    from ats import scorer as ats_scorer, visa_scorer
+
+    scraper_list = [
+        GoogleJobsScraper(),   # LinkedIn via jobspy
+        IndeedIEScraper(),     # Indeed via jobspy
+        GlassdoorScraper(),    # Glassdoor via jobspy
+    ]
+
+    bar = st.progress(0, text="Starting scrapers…")
+    all_jobs, seen_ids = [], set()
+
+    for i, scraper in enumerate(scraper_list):
+        bar.progress(i / len(scraper_list),
+                     text=f"Scraping {scraper.source_name} for DevOps / SRE / Cloud jobs…")
+        try:
+            jobs = scraper.fetch_jobs(
+                config.JOB_TITLES, config.JOB_LOCATION, config.HOURS_LOOKBACK
+            )
+            for job in jobs:
+                if job.job_id not in seen_ids:
+                    seen_ids.add(job.job_id)
+                    all_jobs.append(job)
+        except Exception as e:
+            st.warning(f"{scraper.source_name} failed: {e}")
+
+    existing_ids = {a["job_id"] for a in db.get_today_applications()}
+    new_jobs = [j for j in all_jobs if j.job_id not in existing_ids]
+
+    res_path = resume_path or (config.RESUME_PATH if config.RESUME_PATH.exists() else None)
+
+    bar.progress(0.75, text=f"Scoring {len(new_jobs)} new jobs with Claude AI…")
+    for idx, job in enumerate(new_jobs):
+        try:
+            if res_path:
+                s, missing = ats_scorer.score(res_path, job.title, job.description)
+                job.ats_score = s
+                job.missing_keywords = missing
+        except Exception:
+            job.ats_score = 0.0
+            job.missing_keywords = []
+        try:
+            ve, sp, vn = visa_scorer.score(job.title, job.description, job.location)
+            job.visa_eligible, job.sponsorship, job.visa_notes = ve, sp, vn
+        except Exception:
+            pass
+        db.save(job)
+        bar.progress(0.75 + 0.25 * (idx + 1) / max(len(new_jobs), 1))
+
+    bar.empty()
+    return len(all_jobs), len(new_jobs)
+
+
 _rezi_enabled = bool(os.getenv("REZI_API_TOKEN"))
 
 _REZI_AUTH_SERVER  = "https://api.rezi.ai"
@@ -273,58 +337,51 @@ with st.sidebar:
 
     # ── Fetch + Apply buttons ──────────────────────────────────────────────────
     st.markdown("### 🚀 Actions")
+    st.caption("Searches: DevOps · Cloud · SRE · Platform · Infrastructure")
 
-    # Detect Streamlit Cloud (no Chrome/Selenium available there)
+    fetch_clicked = st.button(
+        "🔍 Fetch Fresh Jobs",
+        use_container_width=True,
+        help="Scrapes LinkedIn, Indeed & Glassdoor for DevOps/SRE/Cloud jobs in Ireland",
+    )
+    if fetch_clicked:
+        try:
+            total, new = _fetch_jobs_inline(tmp_resume_path)
+            st.success(f"Done! Found {total} jobs ({new} new). Refreshing…")
+            st.cache_data.clear()
+            st.rerun()
+        except Exception as e:
+            st.error(f"Fetch failed: {e}")
+
+    # Apply button — local only (needs Chrome/Selenium)
     _is_cloud = bool(os.getenv("STREAMLIT_SHARING_MODE") or os.getenv("STCLOUD"))
-
-    if _is_cloud:
-        st.info(
-            "**Fetch & Apply** require a local machine with Chrome installed. "
-            "Run `python main.py --dry-run` on your laptop to fetch jobs, "
-            "then the data will appear here automatically.",
-            icon="ℹ️",
+    if not _is_cloud:
+        apply_clicked = st.button(
+            "⚡ Apply to Eligible Jobs",
+            use_container_width=True,
+            type="primary",
+            help="Auto-applies to LinkedIn Easy Apply jobs (requires local Chrome)",
         )
-    else:
-        resume_args = ["--resume", str(tmp_resume_path)] if use_uploaded and tmp_resume_path else []
-
-        fetch_clicked = st.button("🔍 Fetch Fresh Jobs", use_container_width=True,
-                                   help="Fetch today's jobs from LinkedIn & Indeed Ireland, score against resume")
-        if fetch_clicked:
-            import subprocess
-            with st.spinner("Fetching and scoring jobs... (~1 min)"):
-                result = subprocess.run(
-                    [sys.executable, "main.py", "--dry-run"] + resume_args,
-                    capture_output=True, text=True, timeout=300
-                )
-            if result.returncode == 0:
-                st.success("Jobs fetched! Refreshing...")
-                st.cache_data.clear()
-                st.rerun()
-            else:
-                st.error(f"Fetch failed:\n{result.stderr[-500:]}")
-
-        apply_clicked = st.button("⚡ Apply to Eligible Jobs", use_container_width=True, type="primary",
-                                   help="Auto-applies to LinkedIn Easy Apply jobs with ATS ≥ 80%.")
         if apply_clicked:
             if not use_uploaded and not Path("resume/resume.docx").exists():
                 st.error("Upload your resume first.")
             else:
                 import subprocess
+                resume_args = ["--resume", str(tmp_resume_path)] if use_uploaded and tmp_resume_path else []
                 log_box = st.empty()
-                with st.spinner("Applying to eligible jobs..."):
+                with st.spinner("Applying to eligible jobs…"):
                     result = subprocess.run(
                         [sys.executable, "main.py"] + resume_args,
-                        capture_output=True, text=True, timeout=600
+                        capture_output=True, text=True, timeout=600,
                     )
-                output = result.stdout or result.stderr or ""
-                lines = [l for l in output.splitlines() if "INFO" in l or "WARNING" in l or "ERROR" in l]
+                lines = [l for l in (result.stdout or result.stderr or "").splitlines()
+                         if "INFO" in l or "WARNING" in l or "ERROR" in l]
                 log_box.code("\n".join(lines[-40:]), language="text")
-                if result.returncode == 0:
-                    st.success("Done! Dashboard refreshing...")
-                else:
-                    st.warning("Pipeline finished with errors — check logs above.")
+                st.success("Done!") if result.returncode == 0 else st.warning("Finished with errors.")
                 st.cache_data.clear()
                 st.rerun()
+    else:
+        st.info("Auto-Apply requires local Chrome. Run `python main.py` on your laptop.", icon="ℹ️")
 
     st.markdown("---")
 
